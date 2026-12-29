@@ -8,10 +8,13 @@ Dieses Verzeichnis enthält das Arduino-/PlatformIO-Firmwareprojekt.
 2. PlatformIO IDE installieren bzw. aktivieren.
 3. Dieses Verzeichnis (`code/`) als Projekt öffnen.
 4. Board und Upload-Einstellungen in `platformio.ini` prüfen.
+5. PlatformIO lädt die Bibliothek RobustQuadrature beim ersten Build automatisch herunter.
 
-## Aktueller Stand: Rastungs- und Prelltest für Encoder 1
+## Aktueller Stand: Encoder-Test mit RobustQuadrature
 
-In `src/main.cpp` befindet sich ein Diagnosetest für zunächst **einen** mechanischen Inkrementalgeber.
+In `src/main.cpp` befindet sich ein Diagnosetest für zunächst **einen** mechanischen Inkrementalgeber. Die bisherige selbst geschriebene 2-ms-Entprellung und Quadratur-Zustandsmaschine sind durch die Bibliothek **RobustQuadrature 0.1.1** von Daniel Wagenaar ersetzt.
+
+Projekt und Lizenz: https://github.com/wagenadl/RobustQuadrature (MIT)
 
 ### Anschluss
 
@@ -27,19 +30,19 @@ Die Eingänge verwenden die internen Pull-up-Widerstände. Encoder 2 (D5/D6) ble
 ### Test starten
 
 1. Encoder 1 wie oben beschrieben anschließen.
-2. Firmware auf den Nano laden.
+2. Firmware auf den Nano laden. Beim ersten Build lädt PlatformIO RobustQuadrature herunter.
 3. Seriellen Monitor mit **115200 Baud** öffnen.
-4. Den Encoder langsam genau eine Rastung drehen und kurz warten.
-5. Das gleiche in Gegenrichtung wiederholen.
-6. Den Test anschließend mit mehreren Rastungen und etwas schnellerer Drehung wiederholen.
+4. Den Encoder langsam mehrere Rastungen vorwärts und rückwärts drehen.
+5. Den Test mit zügiger Drehung und abrupten Richtungswechseln wiederholen.
+6. Prüfen, ob jede Rastung genau einen Positionsschritt erzeugt und die Position nach gleich vielen Rastungen vor und zurück wieder auf den Ausgangswert zurückkehrt.
 
-Jeder **entprellte** A/B-Zustandswechsel wird einzeln protokolliert, zum Beispiel `[1234 ms] A/B 00 -> 01`. Der Zeitstempel zeigt die Zeit seit dem Start der Firmware in Millisekunden. Gültige Übergänge werden mit `+1` oder `-1` markiert. Zustandswechsel, bei denen beide Bits gleichzeitig wechseln, erscheinen als `UNGUELTIG`. Eine Statistikzeile erscheint ungefähr einmal pro Sekunde.
+Die Bibliotheksklasse `RobustQuadrature::One<2, 3>` zählt einen vollständigen Quadraturzyklus als einen Schritt. Das passt zu unserem bisherigen Messbild mit vier A/B-Übergängen je Rastung. Die Bibliothek erfasst die Signale interruptgesteuert und ist speziell auf Jitter durch mechanische Kontakte ausgelegt. Sie verwendet keine zeitbasierte 2-ms-Entprellung.
 
-### Entprellung
+Die Ausgabe zeigt jede Positionsänderung mit Zeitstempel und eine Positionsstatistik ungefähr einmal pro Sekunde. Das Vorzeichen der Drehrichtung hängt von der A/B-Verdrahtung ab; entscheidend für den Test sind konsistente Schritte und die Rückkehr zur Ausgangsposition.
 
-Der Interrupt erfasst nur den jeweils aktuellen Rohzustand. Ein Zustandswechsel wird erst an den Decoder weitergegeben, wenn der Rohzustand mindestens **2.000 µs (2 ms)** unverändert geblieben ist. Prellwechsel innerhalb dieses Zeitfensters setzen die Stabilitätszeit zurück und werden dadurch nicht einzeln gezählt. Die Entprellung ist zunächst bewusst konservativ eingestellt und kann anhand des neuen Messprotokolls angepasst werden.
+### Hinweis zur Bibliotheksinitialisierung
 
-Die Firmware zählt weiterhin Quadraturübergänge, nicht direkt Rastungen. Bei vier gültigen Übergängen pro Rastung sollten fünf Rastungen daher ungefähr 20 Übergänge ergeben. Die Logzeilen werden gepuffert; falls der Puffer voll läuft, wird die Zahl verlorener Logzeilen angezeigt.
+In der geprüften Version 0.1.1 enthält der `Base`-Konstruktor einen Initialisierungsfehler: `stateA` wird zweimal gesetzt, `stateB` nicht. Die Firmware setzt deshalb beide internen Startzustände in `setup()` anhand der tatsächlichen Pinpegel korrekt. Das ist ein gezielter Workaround für diese Bibliotheksversion und sollte bei einem Bibliotheksupdate erneut geprüft werden.
 
 ## Bestätigte Hardware
 
