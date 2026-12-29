@@ -13,6 +13,7 @@ struct EncoderEvent {
   uint8_t from;
   uint8_t to;
   int8_t delta;
+  uint32_t timestampMs;
 };
 
 volatile EncoderEvent eventQueue[EVENT_QUEUE_SIZE];
@@ -49,6 +50,7 @@ void queueEvent(uint8_t from, uint8_t to, int8_t delta) {
   eventQueue[queueHead].from = from;
   eventQueue[queueHead].to = to;
   eventQueue[queueHead].delta = delta;
+  eventQueue[queueHead].timestampMs = millis();
   queueHead = nextHead;
 }
 
@@ -83,6 +85,7 @@ void printQueuedEvents() {
         event.from = eventQueue[queueTail].from;
         event.to = eventQueue[queueTail].to;
         event.delta = eventQueue[queueTail].delta;
+        event.timestampMs = eventQueue[queueTail].timestampMs;
         queueTail = (queueTail + 1) % EVENT_QUEUE_SIZE;
         available = true;
       }
@@ -92,7 +95,9 @@ void printQueuedEvents() {
       break;
     }
 
-    Serial.print(F("A/B "));
+    Serial.print(F("["));
+    Serial.print(event.timestampMs);
+    Serial.print(F(" ms] A/B "));
     Serial.print((event.from >> 1) & 1);
     Serial.print((event.from) & 1);
     Serial.print(F(" -> "));
