@@ -8,6 +8,7 @@
 constexpr uint8_t ENC_A_BIT = PD2; // D2 / PCINT18
 constexpr uint8_t ENC_B_BIT = PD3; // D3 / PCINT19
 constexpr uint8_t EVENT_QUEUE_SIZE = 32;
+constexpr uint32_t DEBOUNCE_US = 2000; // Zustand muss 2 ms stabil bleiben
 
 struct EncoderEvent {
   uint8_t from;
@@ -19,11 +20,13 @@ struct EncoderEvent {
 volatile EncoderEvent eventQueue[EVENT_QUEUE_SIZE];
 volatile uint8_t queueHead = 0;
 volatile uint8_t queueTail = 0;
+volatile uint8_t rawState = 0;
+volatile uint32_t rawChangedAtUs = 0;
 volatile uint16_t validTransitions = 0;
 volatile uint16_t invalidTransitions = 0;
 volatile uint16_t droppedEvents = 0;
 
-uint8_t previousState = 0;
+uint8_t stableState = 0;
 int32_t position = 0;
 
 // Quadratur-Decoder: ein gültiger Übergang = ein Schritt.
@@ -40,6 +43,16 @@ inline uint8_t readEncoderState(uint8_t portD) {
          ((portD >> ENC_B_BIT) & 1U);
 }
 
+// Der Interrupt merkt sich nur den zuletzt beobachteten Rohzustand.
+// Die Auswertung erfolgt später, wenn dieser Zustand lange genug stabil war.
+ISR(PCINT2_vect) {
+  const uint8_t currentState = readEncoderState(PIND);
+  if (currentState != rawState) {
+    rawState = currentState;
+    rawChangedAtUs = micros();
+  }
+}
+
 void queueEvent(uint8_t from, uint8_t to, int8_t delta) {
   const uint8_t nextHead = (queueHead + 1) % EVENT_QUEUE_SIZE;
   if (nextHead == queueTail) {
@@ -54,14 +67,25 @@ void queueEvent(uint8_t from, uint8_t to, int8_t delta) {
   queueHead = nextHead;
 }
 
-ISR(PCINT2_vect) {
-  const uint8_t currentState = readEncoderState(PIND);
-  if (currentState == previousState) {
+void processStableEncoderState() {
+  uint8_t candidateState;
+  uint32_t changedAtUs;
+
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    candidateState = rawState;
+    changedAtUs = rawChangedAtUs;
+  }
+
+  if (candidateState == stableState) {
     return;
   }
 
-  const uint8_t from = previousState;
-  const uint8_t index = (from << 2) | currentState;
+  if ((uint32_t)(micros() - changedAtUs) < DEBOUNCE_US) {
+    return;
+  }
+
+  const uint8_t from = stableState;
+  const uint8_t index = (from << 2) | candidateState;
   const int8_t delta = transitionTable[index];
 
   if (delta == 0) {
@@ -71,8 +95,8 @@ ISR(PCINT2_vect) {
     position += delta;
   }
 
-  queueEvent(from, currentState, delta);
-  previousState = currentState;
+  queueEvent(from, candidateState, delta);
+  stableState = candidateState;
 }
 
 void printQueuedEvents() {
@@ -151,19 +175,22 @@ void setup() {
   pinMode(2, INPUT_PULLUP);
   pinMode(3, INPUT_PULLUP);
 
-  previousState = readEncoderState(PIND);
+  stableState = readEncoderState(PIND);
+  rawState = stableState;
+  rawChangedAtUs = micros();
 
   // Pin-Change-Interrupts für D2 und D3.
   PCICR |= _BV(PCIE2);
   PCMSK2 |= _BV(PCINT18) | _BV(PCINT19);
 
-  Serial.println(F("Encoder 1 - Rastungs-/Prelltest"));
+  Serial.println(F("Encoder 1 - Rastungs-/Prelltest mit Entprellung"));
   Serial.println(F("A=D2, B=D3, COM=GND; interne Pull-ups aktiv"));
-  Serial.println(F("Encoder langsam genau eine Rastung drehen."));
-  Serial.println(F("Jeder A/B-Zustandswechsel wird einzeln protokolliert."));
+  Serial.println(F("Entprellzeit: 2000 us (2 ms)"));
+  Serial.println(F("Encoder langsam drehen und beide Richtungen testen."));
 }
 
 void loop() {
+  processStableEncoderState();
   printQueuedEvents();
   printStatistics();
 }
