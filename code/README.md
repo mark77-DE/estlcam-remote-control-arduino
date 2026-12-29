@@ -13,6 +13,11 @@ Dieses Verzeichnis enthält ausschließlich das Arduino-/PlatformIO-Firmwareproj
 
 Das Projektgerüst ist vorbereitet. Die Firmware ist noch nicht implementiert.
 
+## Bestätigte Hardware
+
+- Controller: Arduino Nano mit ATmega328P
+- Taktfrequenz und Bootloader-Variante: noch zu verifizieren
+
 Geplante Module:
 
 - Estlcam-I²C-Kommunikation
