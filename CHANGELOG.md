@@ -4,10 +4,12 @@ Alle relevanten Änderungen an Firmware, Hardwaredefinition und Dokumentation we
 
 ## Unreleased
 
-- Encoder-Diagnose um eine zeitbasierte Entprellung ergänzt: Ein A/B-Zustand muss 2 ms stabil bleiben, bevor er als Quadraturübergang ausgewertet wird. Der Interrupt erfasst dafür nur Rohzustände; Prellwechsel setzen das Stabilitätsfenster zurück.
-- Eigenständigen Breadboard-Test für Encoder 1 ergänzt: einzelne A/B-Zustandswechsel werden zur Ermittlung der Rastungsfolge und möglicher Kontaktpreller protokolliert.
-- Gültige und ungültige Quadraturübergänge sowie Statistik und Logpuffer-Überläufe werden getrennt gezählt.
-- Zeitstempel in Millisekunden seit Firmwarestart für jeden erfassten A/B-Zustandswechsel ergänzt.
+- Selbst geschriebene 2-ms-Entprellung und Quadratur-Zustandsmaschine im Encoder-Diagnosetest durch RobustQuadrature 0.1.1 (Daniel Wagenaar, MIT-Lizenz) ersetzt.
+- Encoder 1 wird mit `RobustQuadrature::One<2, 3>` interruptgesteuert ausgewertet; ein vollständiger Quadraturzyklus ergibt einen Positionsschritt.
+- Initialisierungsfehler in RobustQuadrature 0.1.1 im Firmware-Setup umgangen: Die internen Startzustände beider Kanäle werden nach dem Bibliothekskonstruktor anhand der tatsächlichen Pinpegel gesetzt.
+- Serielle Ausgabe auf Positionsänderungen und eine Positionsstatistik reduziert; Testablauf für langsame, schnelle und umkehrende Drehung dokumentiert.
+- PlatformIO-Abhängigkeit auf das offizielle Repository https://github.com/wagenadl/RobustQuadrature.git ergänzt.
+- Vorherige Diagnose mit 2-ms-Entprellung war bei einem Testlauf sauber, zeigte in einem späteren schnelleren Test jedoch ungültige Übergänge; deshalb Wechsel auf einen jittertoleranten Bibliotheksdecoder.
 - Testanschluss und Messablauf in `code/README.md` dokumentiert; Encoder 2 und Drucktaster bleiben vorerst ungenutzt.
 - Controller als Arduino Nano mit ATmega328P bestätigt; Taktfrequenz und Bootloader bleiben zu prüfen.
 - Repository-Struktur für Firmware und ergänzende Projektunterlagen angelegt.
