@@ -33,7 +33,7 @@ Die Eingänge verwenden die internen Pull-up-Widerstände. Encoder 2 (D5/D6) ble
 5. Das gleiche in Gegenrichtung wiederholen.
 6. Den Test anschließend mit mehreren Rastungen und etwas schnellerer Drehung wiederholen.
 
-Jeder erkannte A/B-Zustandswechsel wird einzeln protokolliert, zum Beispiel `00 -> 01`. Gültige Übergänge werden mit `+1` oder `-1` markiert. Zustandswechsel, bei denen beide Bits gleichzeitig wechseln, erscheinen als `UNGUELTIG`. Eine Statistikzeile erscheint ungefähr einmal pro Sekunde.
+Jeder erkannte A/B-Zustandswechsel wird einzeln protokolliert, zum Beispiel `[1234 ms] A/B 00 -> 01`. Der Zeitstempel wird beim Erfassen des Ereignisses mit `millis()` aufgenommen und zeigt die Zeit seit dem Start der Firmware in Millisekunden. Gültige Übergänge werden mit `+1` oder `-1` markiert. Zustandswechsel, bei denen beide Bits gleichzeitig wechseln, erscheinen als `UNGUELTIG`. Eine Statistikzeile erscheint ungefähr einmal pro Sekunde.
 
 Die Firmware zählt noch keine Rastungen und enthält bewusst keine Entprellung. So können wir zuerst die tatsächliche Kontaktfolge und mögliches Prellen beobachten. Die Logzeilen werden gepuffert; falls der Puffer voll läuft, wird die Zahl verlorener Logzeilen angezeigt.
 
