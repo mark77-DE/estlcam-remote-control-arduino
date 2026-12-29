@@ -1,24 +1,32 @@
 #include <Arduino.h>
 #include <util/atomic.h>
 
-// Breadboard-Test für zwei mechanische Inkrementalgeber.
-// Arduino Nano / ATmega328P, beide Encoder an Port D.
-constexpr uint8_t ENC1_A_BIT = PD2; // D2
-constexpr uint8_t ENC1_B_BIT = PD3; // D3
-constexpr uint8_t ENC2_A_BIT = PD5; // D5
-constexpr uint8_t ENC2_B_BIT = PD6; // D6
+// Diagnosetest für Encoder 1 am Arduino Nano / ATmega328P.
+// Encoder-COM an GND, A an D2, B an D3.
+// Encoder 2 und die Drucktaster bleiben in diesem Test unbenutzt.
 
-struct EncoderState {
-  volatile int32_t position;
-  volatile int16_t pending;
-  uint8_t previous;
+constexpr uint8_t ENC_A_BIT = PD2; // D2 / PCINT18
+constexpr uint8_t ENC_B_BIT = PD3; // D3 / PCINT19
+constexpr uint8_t EVENT_QUEUE_SIZE = 32;
+
+struct EncoderEvent {
+  uint8_t from;
+  uint8_t to;
+  int8_t delta;
 };
 
-EncoderState encoder1 = {0, 0, 0};
-EncoderState encoder2 = {0, 0, 0};
+volatile EncoderEvent eventQueue[EVENT_QUEUE_SIZE];
+volatile uint8_t queueHead = 0;
+volatile uint8_t queueTail = 0;
+volatile uint16_t validTransitions = 0;
+volatile uint16_t invalidTransitions = 0;
+volatile uint16_t droppedEvents = 0;
 
-// Quadratur-Übergangstabelle. Ein gültiger Zustandswechsel zählt
-// einen einzelnen Flankenübergang; eine Rastung kann mehrere Schritte liefern.
+uint8_t previousState = 0;
+int32_t position = 0;
+
+// Quadratur-Decoder: ein gültiger Übergang = ein Schritt.
+// Ungültige Zustandswechsel (beide Bits gleichzeitig) werden separat gezählt.
 const int8_t transitionTable[16] = {
    0, -1,  1,  0,
    1,  0,  0, -1,
@@ -26,74 +34,131 @@ const int8_t transitionTable[16] = {
    0,  1, -1,  0
 };
 
-inline uint8_t readEncoderState(uint8_t aBit, uint8_t bBit, uint8_t portD) {
-  return ((portD >> aBit) & 0x01) << 1 | ((portD >> bBit) & 0x01);
+inline uint8_t readEncoderState(uint8_t portD) {
+  return (((portD >> ENC_A_BIT) & 1U) << 1) |
+         ((portD >> ENC_B_BIT) & 1U);
 }
 
-inline void updateEncoder(EncoderState &encoder, uint8_t current) {
-  const uint8_t index = (encoder.previous << 2) | current;
-  const int8_t change = transitionTable[index];
-
-  if (change != 0) {
-    encoder.position += change;
-    encoder.pending += change;
-  }
-
-  encoder.previous = current;
-}
-
-ISR(PCINT2_vect) {
-  const uint8_t portD = PIND;
-  updateEncoder(encoder1, readEncoderState(ENC1_A_BIT, ENC1_B_BIT, portD));
-  updateEncoder(encoder2, readEncoderState(ENC2_A_BIT, ENC2_B_BIT, portD));
-}
-
-void printEncoder(const char *name, EncoderState &encoder) {
-  int16_t movement;
-  int32_t position;
-
-  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
-    movement = encoder.pending;
-    encoder.pending = 0;
-    position = encoder.position;
-  }
-
-  if (movement == 0) {
+void queueEvent(uint8_t from, uint8_t to, int8_t delta) {
+  const uint8_t nextHead = (queueHead + 1) % EVENT_QUEUE_SIZE;
+  if (nextHead == queueTail) {
+    ++droppedEvents;
     return;
   }
 
-  Serial.print(name);
-  Serial.print(F(": "));
-  Serial.print(movement > 0 ? F("Rechts") : F("Links"));
-  Serial.print(F(" | Schritte: "));
-  Serial.print(movement);
+  eventQueue[queueHead].from = from;
+  eventQueue[queueHead].to = to;
+  eventQueue[queueHead].delta = delta;
+  queueHead = nextHead;
+}
+
+ISR(PCINT2_vect) {
+  const uint8_t currentState = readEncoderState(PIND);
+  if (currentState == previousState) {
+    return;
+  }
+
+  const uint8_t from = previousState;
+  const uint8_t index = (from << 2) | currentState;
+  const int8_t delta = transitionTable[index];
+
+  if (delta == 0) {
+    ++invalidTransitions;
+  } else {
+    ++validTransitions;
+    position += delta;
+  }
+
+  queueEvent(from, currentState, delta);
+  previousState = currentState;
+}
+
+void printQueuedEvents() {
+  while (true) {
+    EncoderEvent event;
+    bool available = false;
+
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+      if (queueTail != queueHead) {
+        event.from = eventQueue[queueTail].from;
+        event.to = eventQueue[queueTail].to;
+        event.delta = eventQueue[queueTail].delta;
+        queueTail = (queueTail + 1) % EVENT_QUEUE_SIZE;
+        available = true;
+      }
+    }
+
+    if (!available) {
+      break;
+    }
+
+    Serial.print(F("A/B "));
+    Serial.print((event.from >> 1) & 1);
+    Serial.print((event.from) & 1);
+    Serial.print(F(" -> "));
+    Serial.print((event.to >> 1) & 1);
+    Serial.print((event.to) & 1);
+
+    if (event.delta > 0) {
+      Serial.print(F(" | gueltig +1"));
+    } else if (event.delta < 0) {
+      Serial.print(F(" | gueltig -1"));
+    } else {
+      Serial.print(F(" | UNGUELTIG (beide Bits gewechselt)"));
+    }
+
+    Serial.println();
+  }
+}
+
+void printStatistics() {
+  static uint32_t lastPrint = 0;
+  if (millis() - lastPrint < 1000) {
+    return;
+  }
+  lastPrint = millis();
+
+  uint16_t valid;
+  uint16_t invalid;
+  uint16_t dropped;
+  int32_t currentPosition;
+
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    valid = validTransitions;
+    invalid = invalidTransitions;
+    dropped = droppedEvents;
+    currentPosition = position;
+  }
+
+  Serial.print(F("STAT | gueltige Uebergaenge: "));
+  Serial.print(valid);
+  Serial.print(F(" | ungueltige: "));
+  Serial.print(invalid);
   Serial.print(F(" | Position: "));
-  Serial.println(position);
+  Serial.print(currentPosition);
+  Serial.print(F(" | verlorene Logzeilen: "));
+  Serial.println(dropped);
 }
 
 void setup() {
   Serial.begin(115200);
 
-  // Interne Pull-ups: Encoder-COM an GND, A/B an die Eingänge.
   pinMode(2, INPUT_PULLUP);
   pinMode(3, INPUT_PULLUP);
-  pinMode(5, INPUT_PULLUP);
-  pinMode(6, INPUT_PULLUP);
 
-  const uint8_t portD = PIND;
-  encoder1.previous = readEncoderState(ENC1_A_BIT, ENC1_B_BIT, portD);
-  encoder2.previous = readEncoderState(ENC2_A_BIT, ENC2_B_BIT, portD);
+  previousState = readEncoderState(PIND);
 
-  // Pin-Change-Interrupts für D2, D3, D5 und D6 (PCINT18, 19, 21, 22).
+  // Pin-Change-Interrupts für D2 und D3.
   PCICR |= _BV(PCIE2);
-  PCMSK2 |= _BV(PCINT18) | _BV(PCINT19) | _BV(PCINT21) | _BV(PCINT22);
+  PCMSK2 |= _BV(PCINT18) | _BV(PCINT19);
 
-  Serial.println(F("Estlcam Remote - Encoder-Breadboardtest"));
-  Serial.println(F("Encoder 1: A=D2, B=D3 | Encoder 2: A=D5, B=D6"));
-  Serial.println(F("COM jeweils an GND; Taster werden noch nicht ausgewertet."));
+  Serial.println(F("Encoder 1 - Rastungs-/Prelltest"));
+  Serial.println(F("A=D2, B=D3, COM=GND; interne Pull-ups aktiv"));
+  Serial.println(F("Encoder langsam genau eine Rastung drehen."));
+  Serial.println(F("Jeder A/B-Zustandswechsel wird einzeln protokolliert."));
 }
 
 void loop() {
-  printEncoder("Encoder 1", encoder1);
-  printEncoder("Encoder 2", encoder2);
+  printQueuedEvents();
+  printStatistics();
 }
