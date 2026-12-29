@@ -33,9 +33,13 @@ Die Eingänge verwenden die internen Pull-up-Widerstände. Encoder 2 (D5/D6) ble
 5. Das gleiche in Gegenrichtung wiederholen.
 6. Den Test anschließend mit mehreren Rastungen und etwas schnellerer Drehung wiederholen.
 
-Jeder erkannte A/B-Zustandswechsel wird einzeln protokolliert, zum Beispiel `[1234 ms] A/B 00 -> 01`. Der Zeitstempel wird beim Erfassen des Ereignisses mit `millis()` aufgenommen und zeigt die Zeit seit dem Start der Firmware in Millisekunden. Gültige Übergänge werden mit `+1` oder `-1` markiert. Zustandswechsel, bei denen beide Bits gleichzeitig wechseln, erscheinen als `UNGUELTIG`. Eine Statistikzeile erscheint ungefähr einmal pro Sekunde.
+Jeder **entprellte** A/B-Zustandswechsel wird einzeln protokolliert, zum Beispiel `[1234 ms] A/B 00 -> 01`. Der Zeitstempel zeigt die Zeit seit dem Start der Firmware in Millisekunden. Gültige Übergänge werden mit `+1` oder `-1` markiert. Zustandswechsel, bei denen beide Bits gleichzeitig wechseln, erscheinen als `UNGUELTIG`. Eine Statistikzeile erscheint ungefähr einmal pro Sekunde.
 
-Die Firmware zählt noch keine Rastungen und enthält bewusst keine Entprellung. So können wir zuerst die tatsächliche Kontaktfolge und mögliches Prellen beobachten. Die Logzeilen werden gepuffert; falls der Puffer voll läuft, wird die Zahl verlorener Logzeilen angezeigt.
+### Entprellung
+
+Der Interrupt erfasst nur den jeweils aktuellen Rohzustand. Ein Zustandswechsel wird erst an den Decoder weitergegeben, wenn der Rohzustand mindestens **2.000 µs (2 ms)** unverändert geblieben ist. Prellwechsel innerhalb dieses Zeitfensters setzen die Stabilitätszeit zurück und werden dadurch nicht einzeln gezählt. Die Entprellung ist zunächst bewusst konservativ eingestellt und kann anhand des neuen Messprotokolls angepasst werden.
+
+Die Firmware zählt weiterhin Quadraturübergänge, nicht direkt Rastungen. Bei vier gültigen Übergängen pro Rastung sollten fünf Rastungen daher ungefähr 20 Übergänge ergeben. Die Logzeilen werden gepuffert; falls der Puffer voll läuft, wird die Zahl verlorener Logzeilen angezeigt.
 
 ## Bestätigte Hardware
 
