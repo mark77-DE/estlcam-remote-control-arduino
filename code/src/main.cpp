@@ -13,6 +13,7 @@
 // Feed override:   encoder A=D2, B=D3
 // Spindle override: encoder A=D4, B=D5
 // OK button: D8, switch to GND (internal pull-up)
+// 3-axis analog joystick: X=A0, Y=A1, Z=A2; powered from 5V/GND.
 
 namespace {
 constexpr uint8_t I2C_ADDRESS = 0x02;
@@ -25,8 +26,14 @@ constexpr uint8_t FEED_ENCODER_B_PIN = 3;
 constexpr uint8_t SPINDLE_ENCODER_A_PIN = 4;
 constexpr uint8_t SPINDLE_ENCODER_B_PIN = 5;
 constexpr uint8_t OK_BUTTON_PIN = 8;
+constexpr uint8_t JOYSTICK_X_PIN = A0;
+constexpr uint8_t JOYSTICK_Y_PIN = A1;
+constexpr uint8_t JOYSTICK_Z_PIN = A2;
 
 constexpr uint16_t OVERRIDE_START_VALUE = 32768;
+constexpr uint16_t JOYSTICK_OUTPUT_CENTER = 32768;
+constexpr uint16_t JOYSTICK_DEADZONE = 25;
+constexpr uint8_t JOYSTICK_CALIBRATION_SAMPLES = 32;
 constexpr uint16_t OVERRIDE_STEP = 256;
 constexpr uint8_t BUTTON_DEBOUNCE_MS = 25;
 
@@ -48,6 +55,13 @@ volatile uint8_t activeMode = MODE_IDLE;
 volatile uint16_t feedOverride = OVERRIDE_START_VALUE;
 volatile uint16_t spindleOverride = OVERRIDE_START_VALUE;
 volatile bool okButtonPressed = false;
+volatile uint16_t joystickX = JOYSTICK_OUTPUT_CENTER;
+volatile uint16_t joystickY = JOYSTICK_OUTPUT_CENTER;
+volatile uint16_t joystickZ = JOYSTICK_OUTPUT_CENTER;
+
+uint16_t joystickCenterX = 512;
+uint16_t joystickCenterY = 512;
+uint16_t joystickCenterZ = 512;
 
 uint8_t response[RESPONSE_SIZE] = {};
 uint8_t frameCounter = 0;
@@ -117,6 +131,54 @@ void writeWord(uint8_t lowByteIndex, uint16_t value) {
   response[lowByteIndex + 1] = static_cast<uint8_t>(value >> 8);
 }
 
+uint16_t calibrateJoystickCenter(uint8_t pin) {
+  uint32_t total = 0;
+  for (uint8_t i = 0; i < JOYSTICK_CALIBRATION_SAMPLES; ++i) {
+    total += analogRead(pin);
+    delay(2);
+  }
+  return static_cast<uint16_t>(total / JOYSTICK_CALIBRATION_SAMPLES);
+}
+
+uint16_t mapJoystickAxis(uint16_t raw, uint16_t center) {
+  if (raw + JOYSTICK_DEADZONE >= center &&
+      raw <= center + JOYSTICK_DEADZONE) {
+    return JOYSTICK_OUTPUT_CENTER;
+  }
+
+  if (raw > center) {
+    const uint16_t usableRange = static_cast<uint16_t>(1023U - center);
+    const uint16_t adjusted = raw - center - JOYSTICK_DEADZONE;
+    const uint16_t range = (usableRange > JOYSTICK_DEADZONE)
+        ? static_cast<uint16_t>(usableRange - JOYSTICK_DEADZONE)
+        : 1U;
+    const uint32_t scaled = static_cast<uint32_t>(adjusted) * 32767UL / range;
+    return static_cast<uint16_t>(JOYSTICK_OUTPUT_CENTER +
+        (scaled > 32767UL ? 32767UL : scaled));
+  }
+
+  const uint16_t usableRange = center;
+  const uint16_t adjusted = center - raw - JOYSTICK_DEADZONE;
+  const uint16_t range = (usableRange > JOYSTICK_DEADZONE)
+      ? static_cast<uint16_t>(usableRange - JOYSTICK_DEADZONE)
+      : 1U;
+  const uint32_t scaled = static_cast<uint32_t>(adjusted) * 32768UL / range;
+  return static_cast<uint16_t>(JOYSTICK_OUTPUT_CENTER -
+      (scaled > 32768UL ? 32768UL : scaled));
+}
+
+void updateJoystick() {
+  const uint16_t x = mapJoystickAxis(analogRead(JOYSTICK_X_PIN), joystickCenterX);
+  const uint16_t y = mapJoystickAxis(analogRead(JOYSTICK_Y_PIN), joystickCenterY);
+  const uint16_t z = mapJoystickAxis(analogRead(JOYSTICK_Z_PIN), joystickCenterZ);
+
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    joystickX = x;
+    joystickY = y;
+    joystickZ = z;
+  }
+}
+
 bool prepareResponse() {
   const uint8_t mode = activeMode;
 
@@ -136,10 +198,9 @@ bool prepareResponse() {
       writeWord(2, feedOverride);
       writeWord(4, spindleOverride);
 
-      // X, Y and Z joystick axes are centered until the joystick is added.
-      writeWord(6, 32768);
-      writeWord(8, 32768);
-      writeWord(10, 32768);
+      writeWord(6, joystickX);
+      writeWord(8, joystickY);
+      writeWord(10, joystickZ);
       break;
 
     case MODE_IDENTIFY:
@@ -258,6 +319,11 @@ void setup() {
   pinMode(SPINDLE_ENCODER_B_PIN, INPUT_PULLUP);
   pinMode(OK_BUTTON_PIN, INPUT_PULLUP);
 
+  Serial.println(F("Joystick bitte in Mittelstellung halten..."));
+  joystickCenterX = calibrateJoystickCenter(JOYSTICK_X_PIN);
+  joystickCenterY = calibrateJoystickCenter(JOYSTICK_Y_PIN);
+  joystickCenterZ = calibrateJoystickCenter(JOYSTICK_Z_PIN);
+
   feedEncoder.lastState = readEncoderState(feedEncoder);
   spindleEncoder.lastState = readEncoderState(spindleEncoder);
   lastRawButtonState = digitalRead(OK_BUTTON_PIN);
@@ -271,6 +337,13 @@ void setup() {
 
   Serial.println(F("Estlcam Remote | Encoder-Test bereit"));
   Serial.println(F("Feed: D2/D3 | Spindle: D4/D5 | OK: D8 gegen GND"));
+  Serial.println(F("Joystick: X=A0 | Y=A1 | Z=A2"));
+  Serial.print(F("Joystick-Mitte: X="));
+  Serial.print(joystickCenterX);
+  Serial.print(F(" Y="));
+  Serial.print(joystickCenterY);
+  Serial.print(F(" Z="));
+  Serial.println(joystickCenterZ);
   Serial.println(F("Startwerte: Feed 50 %, Spindle 50 %"));
 }
 
@@ -278,4 +351,5 @@ void loop() {
   updateEncoder(feedEncoder);
   updateEncoder(spindleEncoder);
   updateOkButton();
+  updateJoystick();
 }
