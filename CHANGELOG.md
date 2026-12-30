@@ -3,6 +3,7 @@
 Alle relevanten Änderungen an Firmware, Hardwaredefinition und Dokumentation werden hier festgehalten.
 
 ## Unreleased
+- README-Dokumentation überarbeitet: Projektübersicht, vollständige aktuelle Pinbelegung, Mini-DIN-Verdrahtung, LED-Anschluss, Eingabeverhalten, Estlcam-Datenframe sowie PlatformIO-Build- und Upload-Anleitung ergänzt; veraltete Hinweise auf noch nicht implementierte Taster/LEDs entfernt.
 - Status-LEDs ergänzt: 5V-LED direkt an der Versorgung (mit Vorwiderstand); LINK-LED an D9 signalisiert jede I²C-Anfrage von Estlcam mit einem ca. 80-ms-Impuls. Die LED-Ansteuerung erfolgt außerhalb der I²C-Callbacks in `loop()`.
 - Zwei zusätzliche Taster integriert: Programm Start/Stopp an D6 (Estlcam-Datenbyte 2, Bit 0) und Spindel Ein/Aus an D7 (Bit 1); OK an D8 (Bit 3) bleibt erhalten. Alle drei Eingänge nutzen INPUT_PULLUP, 25-ms-Entprellung und aktive-low-Protokollbits.
 - Serielle Joystick-Diagnose ergänzt: Rohwerte von A0/A1/A2 und skalierte Estlcam-Werte werden alle 250 ms ausgegeben; Ausgabe erfolgt ausschließlich in loop(), nicht in I²C-Callbacks.
