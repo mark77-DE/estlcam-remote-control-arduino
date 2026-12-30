@@ -387,7 +387,8 @@ void setup() {
   Wire.onRequest(requestEvent);
 
   Serial.println(F("Estlcam Remote | Encoder-Test bereit"));
-  Serial.println(F("Feed-Encoder: D2/D3 | Spindle-Encoder: D4/D5"));\n  Serial.println(F("Programm: D6 | Spindel: D7 | OK: D8 (jeweils gegen GND)"));
+  Serial.println(F("Feed-Encoder: D2/D3 | Spindle-Encoder: D4/D5"));
+  Serial.println(F("Programm: D6 | Spindel: D7 | OK: D8 (jeweils gegen GND)"));
   Serial.println(F("Joystick: X=A0 | Y=A1 | Z=A2"));
   Serial.print(F("Joystick-Mitte: X="));
   Serial.print(joystickCenterX);
