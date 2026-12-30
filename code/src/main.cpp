@@ -6,16 +6,20 @@
 //
 // I2C: address 0x02, 10 kHz, SDA=A4, SCL=A5.
 // Mini-DIN signals: GND, SDA, +5V, encoder A, SCL, encoder B.
-//
-// This first firmware stage implements the Estlcam protocol handshake.
-// The handwheel encoder is connected directly to the Estlcam adapter;
-// it is not transmitted in the I2C data frame.
+// The handwheel encoder is connected directly to the Estlcam adapter.
+
+// Temporary protocol test:
+// - D8: OK button, wired between D8 and GND.
+// - Feed and spindle overrides sweep between 0 and 65535.
+// Remove the simulated override values after confirming the Estlcam display.
 
 namespace {
 constexpr uint8_t I2C_ADDRESS = 0x02;
 constexpr uint32_t I2C_CLOCK_HZ = 10000;
 constexpr uint8_t REQUEST_SIZE = 9;
 constexpr uint8_t RESPONSE_SIZE = 15;
+
+constexpr uint8_t OK_BUTTON_PIN = 8;
 
 constexpr uint8_t MODE_IDLE = 0;
 constexpr uint8_t MODE_DATA = 1;
@@ -28,8 +32,8 @@ constexpr uint8_t CHALLENGE[12] = {
     0x3B, 0x59, 0xE8, 0x2A, 0xE9, 0xB1,
     0xBE, 0xD8, 0x00, 0x00, 0x00, 0x00
 };
-constexpr char IDENTIFICATION[12] = "Handrad 0001";
-constexpr char SERIAL_NUMBER[12] = "NANO00000001";
+constexpr char IDENTIFICATION[] = "Handrad 0001";
+constexpr char SERIAL_NUMBER[] = "NANO00000001";
 
 volatile uint8_t activeMode = MODE_IDLE;
 uint8_t response[RESPONSE_SIZE] = {};
@@ -61,33 +65,47 @@ void receiveEvent(int byteCount) {
   }
 }
 
+// Triangle wave from 0 to 65535 and back, with a 12.8-second period.
+uint16_t simulatedPotValue(uint32_t timeOffsetMs) {
+  const uint32_t phase = (millis() + timeOffsetMs) % 12800UL;
+  const uint32_t halfPeriod = 6400UL;
+  const uint32_t value = (phase <= halfPeriod)
+      ? (phase * 65535UL) / halfPeriod
+      : ((12800UL - phase) * 65535UL) / halfPeriod;
+  return static_cast<uint16_t>(value);
+}
+
+void writeWord(uint8_t lowByteIndex, uint16_t value) {
+  response[lowByteIndex] = static_cast<uint8_t>(value & 0xFF);
+  response[lowByteIndex + 1] = static_cast<uint8_t>(value >> 8);
+}
+
 bool prepareResponse() {
   const uint8_t mode = activeMode;
 
-  // Default data frame: released buttons, centered joystick and neutral
-  // override values. Physical controls are added in the next development step.
   for (uint8_t i = 0; i < 12; ++i) {
     response[i] = 0;
   }
 
   switch (mode) {
     case MODE_DATA:
-    case MODE_STATUS:
+    case MODE_STATUS: {
       response[0] = 0xFF;
-      response[1] = 0xFF;
-      // Feed override (bytes 3-4) and spindle override (bytes 5-6).
-      response[2] = 0x00;
-      response[3] = 0x80;
-      response[4] = 0x00;
-      response[5] = 0x80;
+
+      // Released buttons are 1. OK pressed clears bit 3.
+      response[1] = digitalRead(OK_BUTTON_PIN) == LOW ? 0xF7 : 0xFF;
+
+      // Temporary simulated feed and spindle override values.
+      // The spindle value runs half a cycle out of phase with feed.
+      writeWord(2, simulatedPotValue(0));
+      writeWord(4, simulatedPotValue(6400));
+
       // X, Y and Z joystick axes centered at 50%.
-      response[6] = 0x00;
-      response[7] = 0x80;
-      response[8] = 0x00;
-      response[9] = 0x80;
-      response[10] = 0x00;
-      response[11] = 0x80;
+      writeWord(6, 32768);
+      writeWord(8, 32768);
+      writeWord(10, 32768);
       break;
+    }
 
     case MODE_IDENTIFY:
       for (uint8_t i = 0; i < 12; ++i) {
@@ -129,6 +147,8 @@ void requestEvent() {
 }  // namespace
 
 void setup() {
+  pinMode(OK_BUTTON_PIN, INPUT_PULLUP);
+
   Wire.begin(I2C_ADDRESS);
   Wire.setClock(I2C_CLOCK_HZ);
   Wire.onReceive(receiveEvent);
@@ -137,6 +157,4 @@ void setup() {
 
 void loop() {
   // Protocol callbacks handle the Estlcam request/response cycle.
-  // Sensor acquisition and control mapping are intentionally not part
-  // of this handshake-only firmware stage.
 }
