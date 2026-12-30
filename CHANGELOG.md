@@ -3,6 +3,7 @@
 Alle relevanten Änderungen an Firmware, Hardwaredefinition und Dokumentation werden hier festgehalten.
 
 ## Unreleased
+- Zwei zusätzliche Taster integriert: Programm Start/Stopp an D6 (Estlcam-Datenbyte 2, Bit 0) und Spindel Ein/Aus an D7 (Bit 1); OK an D8 (Bit 3) bleibt erhalten. Alle drei Eingänge nutzen INPUT_PULLUP, 25-ms-Entprellung und aktive-low-Protokollbits.
 - Serielle Joystick-Diagnose ergänzt: Rohwerte von A0/A1/A2 und skalierte Estlcam-Werte werden alle 250 ms ausgegeben; Ausgabe erfolgt ausschließlich in loop(), nicht in I²C-Callbacks.
 - 3-Achsen-Analogjoystick integriert: X=A0, Y=A1, Z=A2; Estlcam-Achswerte werden als 16-Bit-Werte in den Datenframe geschrieben.
 - Mittelstellung beim Start über 32 Messungen je Achse kalibriert; Joystick beim Einschalten mittig halten.
