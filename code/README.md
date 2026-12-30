@@ -1,73 +1,100 @@
 # Firmware – Estlcam Remote Control
 
-Dieses Verzeichnis enthält das Arduino-/PlatformIO-Firmwareprojekt für einen Arduino Nano mit ATmega328P.
+Dieses Verzeichnis enthält das PlatformIO-Projekt für den **Arduino Nano mit ATmega328P**. Die Firmware übernimmt die I²C-Kommunikation mit dem Estlcam-Klemmenadapter und liest die lokalen Bedienelemente ein.
 
-## Aktueller Stand
+Die allgemeine Projektbeschreibung, vollständige Verdrahtung und Hardwareübersicht stehen im [README des Repositorys](../README.md).
 
-Die Firmware implementiert den I²C-Handshake und die Datenübertragung mit dem Estlcam-Klemmenadapter:
+## PlatformIO
 
-- I²C-Slave-Adresse: `0x02`
-- I²C-Takt: 10 kHz
-- SDA: A4
-- SCL: A5
-- Empfangsframe: 9 Byte
-- Sende-Frame: 15 Byte
-- Identifikation: `Handrad 0001`
-- Challenge-Modus und Seriennummernmodus werden ebenfalls beantwortet.
-- Prüfsumme und laufender Frame-Zähler werden gemäß Estlcam-Spezifikation erzeugt.
+Konfiguration aus `platformio.ini`:
 
-## Bedienelemente am Arduino Nano
+| Einstellung | Wert |
+|---|---|
+| Platform | `atmelavr` |
+| Board | `nanoatmega328` |
+| Framework | Arduino |
+| Serielle Baudrate | 115200 |
 
-| Funktion | Arduino Nano | Anschluss |
-|---|---|---|
-| Feed-Override-Encoder A | D2 | Encoder A |
-| Feed-Override-Encoder B | D3 | Encoder B |
-| Spindle-Override-Encoder A | D4 | Encoder A |
-| Spindle-Override-Encoder B | D5 | Encoder B |
-| OK-Taster | D8 | Taster zwischen D8 und GND |
-| Joystick X | A0 | Analogausgang X |
-| Joystick Y | A1 | Analogausgang Y |
-| Joystick Z | A2 | Analogausgang Z |
+Projekt aus diesem Verzeichnis öffnen und bauen:
 
-Die beiden kleinen Override-Encoder verwenden die internen Pull-ups. Der gemeinsame Anschluss der Encoder kommt an GND. Der OK-Taster verwendet ebenfalls den internen Pull-up und wird gegen GND geschaltet.
+```bash
+pio run
+```
 
-Beide Override-Werte starten bei 50 % (32768), ändern sich pro erkannter Rastung um 256 und werden auf den Bereich 0 bis 65535 begrenzt. Die Drehrichtung lässt sich bei Bedarf durch Vertauschen der A/B-Leitungen oder Ändern der Quadratur-Richtung umkehren.
+Auf den Nano laden:
 
-Die serielle Diagnose läuft mit 115200 Baud und gibt Änderungen der Override-Werte sowie den Zustand des OK-Tasters aus.
+```bash
+pio run --target upload
+```
 
-## 3-Achsen-Analogjoystick
+Serielle Ausgabe:
 
-Der Joystick wird mit 5 V und GND versorgt. Die drei Potentiometer-Schleifer gehen auf A0 (X), A1 (Y) und A2 (Z). Beim Start ermittelt die Firmware die Mittelstellung aus jeweils 32 Messungen. Deshalb den Joystick beim Einschalten in Mittelstellung halten. Um die Mitte liegt eine Totzone von 25 ADC-Schritten. Die Werte werden auf 0 bis 65535 skaliert; die Mittelstellung entspricht 32768. Die drei Werte belegen im Estlcam-Datenframe die Bytes 7–12 (jeweils Low-Byte zuerst).
+```bash
+pio device monitor
+```
 
-## Mini-DIN-Belegung zum Estlcam-Adapter
+## Estlcam-I²C-Protokoll
 
-| Pin | Signal | Arduino Nano |
-|---:|---|---|
-| 1 | GND | GND |
-| 2 | SDA | A4 |
-| 3 | +5 V | 5V |
-| 4 | Encoder A | direkt zum Estlcam-Adapter |
-| 5 | SCL | A5 |
-| 6 | Encoder B | direkt zum Estlcam-Adapter |
+| Eigenschaft | Wert |
+|---|---|
+| Nano als | I²C-Slave |
+| I²C-Adresse | `0x02` |
+| I²C-Takt | 10 kHz |
+| SDA | A4 |
+| SCL | A5 |
+| Empfang vom Estlcam-Adapter | 9 Byte |
+| Antwort der Fernbedienung | 15 Byte |
 
-Der große 60-mm-Handrad-Encoder wird über A/B direkt vom Estlcam-Adapter ausgewertet. Seine Impulse sind nicht Bestandteil des 15-Byte-I²C-Datenframes.
+Unterstützte Modi:
 
-## Entwicklungsumgebung
+- Normaler Datenmodus
+- Identifikation mit `Handrad 0001`
+- Challenge-Antwort
+- Seriennummernmodus
 
-1. Visual Studio Code öffnen.
-2. PlatformIO IDE verwenden.
-3. Das Verzeichnis `code/` als PlatformIO-Projekt öffnen.
-4. Environment `nanoatmega328` auswählen.
-5. Firmware bauen und auf den Nano laden.
+Der Antwortframe enthält 12 Datenbytes, ein Modusbyte, einen fortlaufenden Frame-Zähler und ein Prüfsummenbyte. Die Prüfsumme wird über die ersten 14 Bytes gebildet.
 
-## Noch nicht implementiert
+### Datenframe
 
-- Weitere Taster / LED-Funktionen
+| Byte(s) | Inhalt |
+|---|---|
+| 1 | Kennbyte `0xFF` |
+| 2 | Tastenbits (aktiv LOW) |
+| 3–4 | Feed-Override, Low-Byte zuerst |
+| 5–6 | Spindle-Override, Low-Byte zuerst |
+| 7–8 | Joystick X, Low-Byte zuerst |
+| 9–10 | Joystick Y, Low-Byte zuerst |
+| 11–12 | Joystick Z, Low-Byte zuerst |
+| 13 | Modus |
+| 14 | Frame-Zähler |
+| 15 | Prüfsumme |
 
-## Protokollreferenz
+Die Byte-Nummerierung in dieser Tabelle beginnt bei 1.
 
-Die Implementierung orientiert sich an der offiziellen Estlcam-Dokumentation:
-https://www.estlcam.de/DIN_Detail.php
+## Firmware-Pinbelegung
 
-Eine zusätzliche Arduino-Referenzimplementierung ist:
-https://github.com/MathPi14/Arduino-Estlcam-Handwheel-Communication
+| Nano-Pin | Funktion |
+|---|---|
+| D2 / D3 | Feed-Override-Drehgeber A/B |
+| D4 / D5 | Spindle-Override-Drehgeber A/B |
+| D6 | Programm Start/Stopp |
+| D7 | Spindel Ein/Aus |
+| D8 | OK |
+| D9 | LINK-LED |
+| A0 / A1 / A2 | Joystick X/Y/Z |
+| A4 / A5 | I²C SDA/SCL |
+
+Die Drehgeber und Taster verwenden interne Pull-ups und schalten gegen GND. Die LINK-LED an D9 ist aktiv HIGH und wird bei I²C-Anfragen für ca. 80 ms eingeschaltet.
+
+## Laufzeitverhalten
+
+- Override-Werte starten bei 32768 und ändern sich je Rastung um 256.
+- Joystick-Mittelstellung wird beim Start aus je 32 Messungen bestimmt; Joystick dabei mittig halten.
+- Die Joystick-Totzone beträgt 25 ADC-Schritte.
+- Die drei Taster werden mit 25 ms Entprellzeit ausgewertet.
+- Serielle Diagnoseausgabe erfolgt mit 115200 Baud.
+- Die LINK-LED signalisiert I²C-Kommunikation, nicht den Maschinenzustand von Estlcam.
+
+## Referenz
+
+- [Offizielle Estlcam-Dokumentation zum Handrad](https://www.estlcam.de/DIN_Detail.php)
