@@ -2,9 +2,9 @@
 
 Dieses Verzeichnis enthält das Arduino-/PlatformIO-Firmwareprojekt für einen Arduino Nano mit ATmega328P.
 
-## Aktueller Stand: Estlcam-Protokoll-Grundlage
+## Aktueller Stand
 
-Die Firmware implementiert zunächst den I²C-Handshake mit dem Estlcam-Klemmenadapter:
+Die Firmware implementiert den I²C-Handshake und die Datenübertragung mit dem Estlcam-Klemmenadapter:
 
 - I²C-Slave-Adresse: `0x02`
 - I²C-Takt: 10 kHz
@@ -16,9 +16,23 @@ Die Firmware implementiert zunächst den I²C-Handshake mit dem Estlcam-Klemmena
 - Challenge-Modus und Seriennummernmodus werden ebenfalls beantwortet.
 - Prüfsumme und laufender Frame-Zähler werden gemäß Estlcam-Spezifikation erzeugt.
 
-Im normalen Datenmodus werden vorerst neutrale Standardwerte übertragen: nicht gedrückte Tasten, mittlere Override-Werte und mittig stehender Joystick. Die physischen Bedienelemente werden in den folgenden Schritten ergänzt.
+## Bedienelemente am Arduino Nano
 
-## Mini-DIN-Belegung
+| Funktion | Arduino Nano | Anschluss |
+|---|---|---|
+| Feed-Override-Encoder A | D2 | Encoder A |
+| Feed-Override-Encoder B | D3 | Encoder B |
+| Spindle-Override-Encoder A | D4 | Encoder A |
+| Spindle-Override-Encoder B | D5 | Encoder B |
+| OK-Taster | D8 | Taster zwischen D8 und GND |
+
+Die beiden kleinen Override-Encoder verwenden die internen Pull-ups. Der gemeinsame Anschluss der Encoder kommt an GND. Der OK-Taster verwendet ebenfalls den internen Pull-up und wird gegen GND geschaltet.
+
+Beide Override-Werte starten bei 50 % (32768), ändern sich pro erkannter Rastung um 256 und werden auf den Bereich 0 bis 65535 begrenzt. Die Drehrichtung lässt sich bei Bedarf durch Vertauschen der A/B-Leitungen oder Ändern der Quadratur-Richtung umkehren.
+
+Die serielle Diagnose läuft mit 115200 Baud und gibt Änderungen der Override-Werte sowie den Zustand des OK-Tasters aus.
+
+## Mini-DIN-Belegung zum Estlcam-Adapter
 
 | Pin | Signal | Arduino Nano |
 |---:|---|---|
@@ -42,9 +56,7 @@ Der große 60-mm-Handrad-Encoder wird über A/B direkt vom Estlcam-Adapter ausge
 ## Noch nicht implementiert
 
 - Joystick-Abfrage und Kalibrierung
-- Zwei Drehgeber als virtuelle Feed-/Speed-Override-Steller
-- Drucktaster
-- Erweiterte Status-/LED-Funktionen
+- Weitere Taster / LED-Funktionen
 
 ## Protokollreferenz
 
