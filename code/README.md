@@ -25,12 +25,19 @@ Die Firmware implementiert den I²C-Handshake und die Datenübertragung mit dem 
 | Spindle-Override-Encoder A | D4 | Encoder A |
 | Spindle-Override-Encoder B | D5 | Encoder B |
 | OK-Taster | D8 | Taster zwischen D8 und GND |
+| Joystick X | A0 | Analogausgang X |
+| Joystick Y | A1 | Analogausgang Y |
+| Joystick Z | A2 | Analogausgang Z |
 
 Die beiden kleinen Override-Encoder verwenden die internen Pull-ups. Der gemeinsame Anschluss der Encoder kommt an GND. Der OK-Taster verwendet ebenfalls den internen Pull-up und wird gegen GND geschaltet.
 
 Beide Override-Werte starten bei 50 % (32768), ändern sich pro erkannter Rastung um 256 und werden auf den Bereich 0 bis 65535 begrenzt. Die Drehrichtung lässt sich bei Bedarf durch Vertauschen der A/B-Leitungen oder Ändern der Quadratur-Richtung umkehren.
 
 Die serielle Diagnose läuft mit 115200 Baud und gibt Änderungen der Override-Werte sowie den Zustand des OK-Tasters aus.
+
+## 3-Achsen-Analogjoystick
+
+Der Joystick wird mit 5 V und GND versorgt. Die drei Potentiometer-Schleifer gehen auf A0 (X), A1 (Y) und A2 (Z). Beim Start ermittelt die Firmware die Mittelstellung aus jeweils 32 Messungen. Deshalb den Joystick beim Einschalten in Mittelstellung halten. Um die Mitte liegt eine Totzone von 25 ADC-Schritten. Die Werte werden auf 0 bis 65535 skaliert; die Mittelstellung entspricht 32768. Die drei Werte belegen im Estlcam-Datenframe die Bytes 7–12 (jeweils Low-Byte zuerst).
 
 ## Mini-DIN-Belegung zum Estlcam-Adapter
 
@@ -55,7 +62,6 @@ Der große 60-mm-Handrad-Encoder wird über A/B direkt vom Estlcam-Adapter ausge
 
 ## Noch nicht implementiert
 
-- Joystick-Abfrage und Kalibrierung
 - Weitere Taster / LED-Funktionen
 
 ## Protokollreferenz
