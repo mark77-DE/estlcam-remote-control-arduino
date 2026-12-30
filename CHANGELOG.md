@@ -3,6 +3,9 @@
 Alle relevanten Änderungen an Firmware, Hardwaredefinition und Dokumentation werden hier festgehalten.
 
 ## Unreleased
+- 3-Achsen-Analogjoystick integriert: X=A0, Y=A1, Z=A2; Estlcam-Achswerte werden als 16-Bit-Werte in den Datenframe geschrieben.
+- Mittelstellung beim Start über 32 Messungen je Achse kalibriert; Joystick beim Einschalten mittig halten.
+- Totzone von 25 ADC-Schritten um die kalibrierte Mittelstellung ergänzt; Achswerte werden auf 0–65535 mit Mitte 32768 skaliert.
 - Zwei Drehencoder als Feed- und Spindle-Override integriert: Feed D2/D3, Spindle D4/D5; beide Werte starten bei 50 %, werden in 256er-Schritten verändert und auf 0–65535 begrenzt.
 - Physischer OK-Taster an D8 gegen GND integriert; interner Pull-up und 25-ms-Entprellung. Das Estlcam-OK-Bit (Byte 2, Bit 3) wird beim Drücken auf 0 gesetzt.
 - Serielle Diagnoseausgabe mit 115200 Baud für Encoderwerte und OK-Taster ergänzt.
