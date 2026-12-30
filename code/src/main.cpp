@@ -62,6 +62,7 @@ volatile uint16_t joystickZ = JOYSTICK_OUTPUT_CENTER;
 uint16_t joystickCenterX = 512;
 uint16_t joystickCenterY = 512;
 uint16_t joystickCenterZ = 512;
+uint32_t lastJoystickDebugTime = 0;
 
 uint8_t response[RESPONSE_SIZE] = {};
 uint8_t frameCounter = 0;
@@ -168,14 +169,35 @@ uint16_t mapJoystickAxis(uint16_t raw, uint16_t center) {
 }
 
 void updateJoystick() {
-  const uint16_t x = mapJoystickAxis(analogRead(JOYSTICK_X_PIN), joystickCenterX);
-  const uint16_t y = mapJoystickAxis(analogRead(JOYSTICK_Y_PIN), joystickCenterY);
-  const uint16_t z = mapJoystickAxis(analogRead(JOYSTICK_Z_PIN), joystickCenterZ);
+  const uint16_t rawX = analogRead(JOYSTICK_X_PIN);
+  const uint16_t rawY = analogRead(JOYSTICK_Y_PIN);
+  const uint16_t rawZ = analogRead(JOYSTICK_Z_PIN);
+
+  const uint16_t x = mapJoystickAxis(rawX, joystickCenterX);
+  const uint16_t y = mapJoystickAxis(rawY, joystickCenterY);
+  const uint16_t z = mapJoystickAxis(rawZ, joystickCenterZ);
 
   ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
     joystickX = x;
     joystickY = y;
     joystickZ = z;
+  }
+
+  // Throttled diagnostics: keep serial output out of the I2C callbacks.
+  if (millis() - lastJoystickDebugTime >= 250) {
+    lastJoystickDebugTime = millis();
+    Serial.print(F("JOY raw X/Y/Z: "));
+    Serial.print(rawX);
+    Serial.print('/');
+    Serial.print(rawY);
+    Serial.print('/');
+    Serial.print(rawZ);
+    Serial.print(F(" | Estlcam: "));
+    Serial.print(x);
+    Serial.print('/');
+    Serial.print(y);
+    Serial.print('/');
+    Serial.println(z);
   }
 }
 
