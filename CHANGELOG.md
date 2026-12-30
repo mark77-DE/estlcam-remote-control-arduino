@@ -3,6 +3,7 @@
 Alle relevanten Änderungen an Firmware, Hardwaredefinition und Dokumentation werden hier festgehalten.
 
 ## Unreleased
+- Serielle Joystick-Diagnose ergänzt: Rohwerte von A0/A1/A2 und skalierte Estlcam-Werte werden alle 250 ms ausgegeben; Ausgabe erfolgt ausschließlich in loop(), nicht in I²C-Callbacks.
 - 3-Achsen-Analogjoystick integriert: X=A0, Y=A1, Z=A2; Estlcam-Achswerte werden als 16-Bit-Werte in den Datenframe geschrieben.
 - Mittelstellung beim Start über 32 Messungen je Achse kalibriert; Joystick beim Einschalten mittig halten.
 - Totzone von 25 ADC-Schritten um die kalibrierte Mittelstellung ergänzt; Achswerte werden auf 0–65535 mit Mitte 32768 skaliert.
