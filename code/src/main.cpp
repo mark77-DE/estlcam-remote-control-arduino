@@ -1,64 +1,109 @@
 #include <Arduino.h>
+#include <Servo.h>
 #include <RobustQuadrature.h>
 
-// Diagnosetest für Encoder 1 am Arduino Nano / ATmega328P.
-// Encoder-COM an GND, A an D2, B an D3.
-// Encoder 2 und die Drucktaster bleiben in diesem Test unbenutzt.
+// Servo-Pruefantrieb fuer Encoder 1.
+// Encoder: A=D2, B=D3, COM=GND.
+// MG996R: Signal=D9, Versorgung ueber separates 5-6-V-Netzteil.
+// Netzteil-GND und Arduino-GND muessen verbunden sein.
 //
-// RobustQuadrature::One zählt einen vollständigen Quadraturzyklus als
-// einen Schritt. Das entspricht bei unserem bisherigen Messbild einer Rastung.
+// Der Servo bewegt den Encoder zwischen zwei sicheren Zwischenpositionen.
+// Die Auswertung zaehlt einen vollstaendigen Quadraturzyklus als einen Schritt
+// (bei diesem Encoder voraussichtlich eine Rastung).
 
+constexpr uint8_t SERVO_PIN = 9;
+constexpr int SERVO_MIN_ANGLE = 50;
+constexpr int SERVO_MAX_ANGLE = 130;
+constexpr int SERVO_STEP_DEG = 5;
+constexpr uint16_t SERVO_SETTLE_MS = 140;
+constexpr uint16_t CYCLE_PAUSE_MS = 2000;
+
+Servo testServo;
 RobustQuadrature::One<2, 3> encoder;
 
-int32_t lastPosition = 0;
-uint32_t lastStatusMs = 0;
+int32_t cycleStartPosition = 0;
+
+void printPosition(const __FlashStringHelper *label, int angle, int32_t previous) {
+  const int32_t current = encoder.position();
+  const int32_t delta = current - previous;
+
+  Serial.print(label);
+  Serial.print(F(" | Servo-Sollwinkel: "));
+  Serial.print(angle);
+  Serial.print(F(" Grad | Encoder-Delta: "));
+  if (delta > 0) Serial.print('+');
+  Serial.print(delta);
+  Serial.print(F(" | Position: "));
+  Serial.println(current);
+}
+
+void moveAndMeasure(int angle, const __FlashStringHelper *label) {
+  const int32_t before = encoder.position();
+  testServo.write(angle);
+  delay(SERVO_SETTLE_MS);
+  printPosition(label, angle, before);
+}
+
+void runSweep() {
+  Serial.println();
+  Serial.println(F("=== Hinweg ==="));
+  const int32_t forwardStart = encoder.position();
+
+  for (int angle = SERVO_MIN_ANGLE; angle <= SERVO_MAX_ANGLE; angle += SERVO_STEP_DEG) {
+    moveAndMeasure(angle, F("HIN"));
+  }
+
+  const int32_t forwardEnd = encoder.position();
+  Serial.print(F("HIN gesamt: "));
+  Serial.println(forwardEnd - forwardStart);
+
+  Serial.println(F("=== Rueckweg ==="));
+  const int32_t reverseStart = encoder.position();
+
+  for (int angle = SERVO_MAX_ANGLE; angle >= SERVO_MIN_ANGLE; angle -= SERVO_STEP_DEG) {
+    moveAndMeasure(angle, F("RUECK"));
+  }
+
+  const int32_t reverseEnd = encoder.position();
+  Serial.print(F("RUECK gesamt: "));
+  Serial.println(reverseEnd - reverseStart);
+  Serial.print(F("Bilanz Hin + Rueck: "));
+  Serial.println(reverseEnd - forwardStart);
+  Serial.println(F("Bei spielfreier Kopplung sollte die Bilanz nahe 0 liegen."));
+}
 
 void setup() {
   Serial.begin(115200);
 
-  // Die Bibliotheksversion 0.1.1 initialisiert im Base-Konstruktor
-  // versehentlich stateA zweimal und lässt stateB uninitialisiert.
-  // Deshalb beide internen Startzustände hier anhand der Pins korrigieren.
+  pinMode(2, INPUT_PULLUP);
+  pinMode(3, INPUT_PULLUP);
+
+  testServo.attach(SERVO_PIN);
+  testServo.write(90);
+  delay(1000);
+
+  // Workaround fuer den Initialisierungsfehler in RobustQuadrature 0.1.1:
+  // beide Startzustaende anhand der realen Pinpegel setzen.
   noInterrupts();
   RobustQuadrature::stateA<2, 3> = digitalRead(2) ? 1 : -1;
   RobustQuadrature::stateB<2, 3> = digitalRead(3) ? 1 : -1;
   interrupts();
 
   if (!encoder.valid()) {
-    Serial.println(F("FEHLER: D2/D3 sind fuer RobustQuadrature nicht interruptfaehig."));
-    while (true) {
-      delay(1000);
-    }
+    Serial.println(F("FEHLER: Encoderpins D2/D3 sind nicht interruptfaehig."));
+    while (true) delay(1000);
   }
 
-  lastPosition = encoder.position();
+  cycleStartPosition = encoder.position();
 
-  Serial.println(F("Encoder 1 - Test mit RobustQuadrature 0.1.1"));
-  Serial.println(F("A=D2, B=D3, COM=GND; interne Pull-ups aktiv"));
-  Serial.println(F("Auswertung: 1 Schritt pro vollstaendigem Quadraturzyklus."));
-  Serial.println(F("Encoder langsam, schnell und mit Richtungswechseln drehen."));
+  Serial.println(F("MG996R / Encoder-Pulstest"));
+  Serial.println(F("Encoder: A=D2, B=D3, COM=GND; interne Pull-ups aktiv"));
+  Serial.println(F("Servo: Signal=D9; externe 5-6-V-Versorgung, gemeinsame Masse!"));
+  Serial.println(F("Servo-Sweep: 50 bis 130 Grad in 5-Grad-Schritten."));
+  Serial.println(F("Haende vom Gestänge fernhalten. Servo vor dem Start mechanisch koppeln."));
 }
 
 void loop() {
-  const int32_t currentPosition = encoder.position();
-
-  if (currentPosition != lastPosition) {
-    const int32_t delta = currentPosition - lastPosition;
-
-    Serial.print(F("["));
-    Serial.print(millis());
-    Serial.print(F(" ms] "));
-    Serial.print(delta > 0 ? F("+") : F(""));
-    Serial.print(delta);
-    Serial.print(F(" | Position: "));
-    Serial.println(currentPosition);
-
-    lastPosition = currentPosition;
-  }
-
-  if (millis() - lastStatusMs >= 1000) {
-    lastStatusMs = millis();
-    Serial.print(F("STAT | Position: "));
-    Serial.println(currentPosition);
-  }
+  runSweep();
+  delay(CYCLE_PAUSE_MS);
 }
