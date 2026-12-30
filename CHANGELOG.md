@@ -3,6 +3,7 @@
 Alle relevanten Änderungen an Firmware, Hardwaredefinition und Dokumentation werden hier festgehalten.
 
 ## Unreleased
+- Temporarily simulate the OK button by alternating its protocol bit every two seconds to isolate Estlcam input handling.
 
 - Temporären OK-Tastertest ergänzt: Arduino Nano D8, Taster gegen GND mit internem Pull-up; beim Drücken wird das OK-Bit im Estlcam-Datenframe gelöscht.
 - Temporäre Simulation für Vorschub- und Drehzahl-Override ergänzt: beide 16-Bit-Werte laufen zyklisch auf und ab, gegeneinander phasenverschoben.
