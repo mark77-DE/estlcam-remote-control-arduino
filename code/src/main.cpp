@@ -234,7 +234,11 @@ bool prepareResponse() {
 
       // Button bits 0, 1, 2 and 4-7 remain high.
       // Bit 3 is low while the physical OK button is pressed.
-      response[1] = okButtonPressed ? 0xF7 : 0xFF;
+      // Active-low button bits: bit 0 = program, bit 1 = spindle, bit 3 = OK.
+      response[1] = 0xFF;
+      if (programButtonPressed) response[1] &= static_cast<uint8_t>(~(1U << 0));
+      if (spindleButtonPressed) response[1] &= static_cast<uint8_t>(~(1U << 1));
+      if (okButtonPressed) response[1] &= static_cast<uint8_t>(~(1U << 3));
 
       writeWord(2, feedOverride);
       writeWord(4, spindleOverride);
