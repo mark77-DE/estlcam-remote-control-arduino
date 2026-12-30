@@ -10,50 +10,71 @@ Dieses Verzeichnis enthält das Arduino-/PlatformIO-Firmwareprojekt.
 4. Board und Upload-Einstellungen in `platformio.ini` prüfen.
 5. PlatformIO lädt die Bibliothek RobustQuadrature beim ersten Build automatisch herunter.
 
-## Aktueller Stand: Encoder-Test mit RobustQuadrature
+## Aktueller Stand: Encoder-Test mit MG996R-Prüfantrieb
 
-In `src/main.cpp` befindet sich ein Diagnosetest für zunächst **einen** mechanischen Inkrementalgeber. Die bisherige selbst geschriebene 2-ms-Entprellung und Quadratur-Zustandsmaschine sind durch die Bibliothek **RobustQuadrature 0.1.1** von Daniel Wagenaar ersetzt.
+In `src/main.cpp` befindet sich ein Test für einen mechanischen Inkrementalgeber, der über einen MG996R-Servo bewegt wird. Die Encoder-Auswertung erfolgt mit **RobustQuadrature 0.1.1** von Daniel Wagenaar (MIT-Lizenz).
 
-Projekt und Lizenz: https://github.com/wagenadl/RobustQuadrature (MIT)
+Projekt und Lizenz: https://github.com/wagenadl/RobustQuadrature
 
 ### Anschluss
 
 | Signal | Arduino Nano |
 |---|---:|
-| A | D2 |
-| B | D3 |
-| COM | GND |
-| Tasterkontakte | nicht angeschlossen |
+| Encoder A | D2 |
+| Encoder B | D3 |
+| Encoder COM | GND |
+| Servo-Signal | D9 |
+| Servo-Versorgung + | separates stabiles 5–6-V-Netzteil |
+| Servo-GND | Netzteil-GND und Arduino-GND gemeinsam |
 
-Die Eingänge verwenden die internen Pull-up-Widerstände. Encoder 2 (D5/D6) bleibt bei diesem Test unbenutzt. Die Pinbelegung A/B/COM am Bauteil muss vor dem Anschluss mit dem Multimeter identifiziert werden.
+**Den MG996R nicht aus dem 5-V-Pin des Nano versorgen.** Der Servo benötigt eine separate, ausreichend belastbare 5–6-V-Versorgung. Netzteil-GND und Arduino-GND müssen verbunden sein. Die Servo-Signalleitung kommt an D9.
 
-### Test starten
+Die Pinbelegung A/B/COM am Encoder muss vor dem Anschluss mit dem Multimeter identifiziert werden. Die beiden Tasterkontakte bleiben unbenutzt.
 
-1. Encoder 1 wie oben beschrieben anschließen.
-2. Firmware auf den Nano laden. Beim ersten Build lädt PlatformIO RobustQuadrature herunter.
-3. Seriellen Monitor mit **115200 Baud** öffnen.
-4. Den Encoder langsam mehrere Rastungen vorwärts und rückwärts drehen.
-5. Den Test mit zügiger Drehung und abrupten Richtungswechseln wiederholen.
-6. Prüfen, ob jede Rastung genau einen Positionsschritt erzeugt und die Position nach gleich vielen Rastungen vor und zurück wieder auf den Ausgangswert zurückkehrt.
+### Mechanischer Aufbau und Sicherheit
 
-Die Bibliotheksklasse `RobustQuadrature::One<2, 3>` zählt einen vollständigen Quadraturzyklus als einen Schritt. Das passt zu unserem bisherigen Messbild mit vier A/B-Übergängen je Rastung. Die Bibliothek erfasst die Signale interruptgesteuert und ist speziell auf Jitter durch mechanische Kontakte ausgelegt. Sie verwendet keine zeitbasierte 2-ms-Entprellung.
+- Servoarm und Encoderachse möglichst fluchtend und spielfrei verbinden.
+- Vor dem Einschalten den Servo auf die mittlere Stellung (90 Grad) fahren lassen bzw. die Mechanik passend dazu montieren.
+- Der Test bewegt den Servo nur zwischen 50 und 130 Grad. Diese Grenzen bei Bedarf an den mechanischen Aufbau anpassen.
+- Gestänge und Servoarm freihalten; der MG996R hat genügend Kraft, um kleine Encodergehäuse oder Achsen bei einer Blockade zu beschädigen.
+- Nicht gegen mechanische Anschläge fahren lassen. Bei ungewöhnlichen Geräuschen, starkem Brummen oder Blockade sofort die Versorgung trennen.
 
-Die Ausgabe zeigt jede Positionsänderung mit Zeitstempel und eine Positionsstatistik ungefähr einmal pro Sekunde. Das Vorzeichen der Drehrichtung hängt von der A/B-Verdrahtung ab; entscheidend für den Test sind konsistente Schritte und die Rückkehr zur Ausgangsposition.
+### Testablauf
 
-### Hinweis zur Bibliotheksinitialisierung
+1. Encoder 1 an D2/D3 anschließen.
+2. Servo-Signalleitung an D9 anschließen und Servo separat versorgen; gemeinsame Masse herstellen.
+3. Mechanische Kopplung prüfen und den Servoarm so montieren, dass die Mittelstellung des Servos zur Encoderstellung passt.
+4. Firmware auf den Nano laden.
+5. Seriellen Monitor mit **115200 Baud** öffnen.
+6. Der Servo fährt wiederholt von 50 auf 130 Grad und zurück, in 5-Grad-Schritten.
+7. Für jeden Schritt werden Servo-Sollwinkel, Encoder-Delta und kumulierte Encoderposition ausgegeben.
 
-In der geprüften Version 0.1.1 enthält der `Base`-Konstruktor einen Initialisierungsfehler: `stateA` wird zweimal gesetzt, `stateB` nicht. Die Firmware setzt deshalb beide internen Startzustände in `setup()` anhand der tatsächlichen Pinpegel korrekt. Das ist ein gezielter Workaround für diese Bibliotheksversion und sollte bei einem Bibliotheksupdate erneut geprüft werden.
+Die Klasse `RobustQuadrature::One<2, 3>` zählt einen vollständigen Quadraturzyklus als einen Schritt. Bei 20 Rastungen pro Umdrehung sind rechnerisch etwa 80 elektrische Zustandsübergänge bzw. 20 vollständige Quadraturzyklen pro 360 Grad zu erwarten. Der Servoweg von 80 Grad entspricht idealisiert etwa 4,4 Rastungen; wegen der Rastphase am Start und der begrenzten Winkelgenauigkeit des Servos muss die Schrittzahl eines einzelnen Sweeps nicht exakt 4 oder 5 betragen.
+
+Wichtiger als ein exakter Sollwert pro 5-Grad-Schritt ist zunächst:
+- gleichmäßige, plausible Positionsänderung beim Hinweg,
+- entgegengesetzte Positionsänderung beim Rückweg,
+- Rückkehr nahe zur Ausgangsposition nach einem vollständigen Hin- und Rücklauf,
+- keine auffälligen Aussetzer bei wiederholten Durchläufen.
+
+Der MG996R ist kein kalibrierter Präzisions-Drehtisch. Dieser Aufbau prüft die zuverlässige Encoder-Erfassung unter wiederholter Bewegung, ist aber keine metrologische Prüfung der absoluten Impulszahl.
+
+### RobustQuadrature-Hinweis
+
+In der geprüften Version 0.1.1 enthält der `Base`-Konstruktor einen Initialisierungsfehler: `stateA` wird zweimal gesetzt, `stateB` nicht. Die Firmware setzt deshalb beide internen Startzustände in `setup()` anhand der tatsächlichen Pinpegel korrekt. Bei einem Bibliotheksupdate erneut prüfen.
 
 ## Bestätigte Hardware
 
 - Controller: Arduino Nano mit ATmega328P
 - Taktfrequenz und Bootloader-Variante: noch zu verifizieren
-- Zwei mechanische Inkrementalgeber mit Drucktaster
+- Encoder: mechanischer Inkrementalgeber mit Drucktaster, 20 Rastungen pro Umdrehung
+- Servo für den Test: MG996R
 
 ## Geplante spätere Funktionen
 
+- Zweiter Encoder als weiterer virtueller Potentiometersteller
 - Estlcam-I²C-Kommunikation
 - Joystick-Erfassung und Kalibrierung
-- Nutzung der beiden Encoder als Vorschub- und Drehzahlsteller
+- Nutzung der Encoder als Vorschub- und Drehzahlsteller
 - Auswertung der Encoder-Drucktaster
 - Konfiguration der Hardware-Pins
