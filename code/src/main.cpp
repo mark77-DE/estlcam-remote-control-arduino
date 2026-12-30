@@ -14,6 +14,8 @@
 // Spindle override: encoder A=D4, B=D5
 // Program start/stop: D6, spindle on/off: D7, OK: D8; all switch to GND.
 // 3-axis analog joystick: X=A0, Y=A1, Z=A2; powered from 5V/GND.
+// LINK LED: D9 through 330 ohm to GND; flashes on Estlcam I2C requests.
+// 5V LED: connect directly between 5V and GND through a 330 ohm resistor.
 
 namespace {
 constexpr uint8_t I2C_ADDRESS = 0x02;
@@ -28,6 +30,8 @@ constexpr uint8_t SPINDLE_ENCODER_B_PIN = 5;
 constexpr uint8_t PROGRAM_BUTTON_PIN = 6;
 constexpr uint8_t SPINDLE_BUTTON_PIN = 7;
 constexpr uint8_t OK_BUTTON_PIN = 8;
+constexpr uint8_t LINK_LED_PIN = 9;
+constexpr uint16_t LINK_LED_PULSE_MS = 80;
 constexpr uint8_t JOYSTICK_X_PIN = A0;
 constexpr uint8_t JOYSTICK_Y_PIN = A1;
 constexpr uint8_t JOYSTICK_Z_PIN = A2;
@@ -70,6 +74,9 @@ uint32_t lastJoystickDebugTime = 0;
 
 uint8_t response[RESPONSE_SIZE] = {};
 uint8_t frameCounter = 0;
+volatile bool linkActivityPending = false;
+uint32_t linkLedOnTime = 0;
+bool linkLedIsOn = false;
 
 struct EncoderState {
   uint8_t pinA;
@@ -277,6 +284,9 @@ bool prepareResponse() {
 }
 
 void requestEvent() {
+  // Mark activity in the I2C callback; the visible LED pulse is handled in loop().
+  linkActivityPending = true;
+
   if (activeMode == MODE_IDLE) {
     return;
   }
@@ -338,6 +348,24 @@ void updateEncoder(EncoderState &encoder) {
   }
 }
 
+void updateLinkLed() {
+  bool activity = false;
+  ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+    activity = linkActivityPending;
+    linkActivityPending = false;
+  }
+
+  const uint32_t now = millis();
+  if (activity) {
+    linkLedIsOn = true;
+    linkLedOnTime = now;
+    digitalWrite(LINK_LED_PIN, HIGH);
+  } else if (linkLedIsOn && (now - linkLedOnTime >= LINK_LED_PULSE_MS)) {
+    linkLedIsOn = false;
+    digitalWrite(LINK_LED_PIN, LOW);
+  }
+}
+
 void updateButton(ButtonState &button) {
   const uint8_t rawState = digitalRead(button.pin);
 
@@ -368,6 +396,8 @@ void setup() {
   pinMode(PROGRAM_BUTTON_PIN, INPUT_PULLUP);
   pinMode(SPINDLE_BUTTON_PIN, INPUT_PULLUP);
   pinMode(OK_BUTTON_PIN, INPUT_PULLUP);
+  pinMode(LINK_LED_PIN, OUTPUT);
+  digitalWrite(LINK_LED_PIN, LOW);
 
   Serial.println(F("Joystick bitte in Mittelstellung halten..."));
   joystickCenterX = calibrateJoystickCenter(JOYSTICK_X_PIN);
@@ -390,6 +420,7 @@ void setup() {
   Serial.println(F("Feed-Encoder: D2/D3 | Spindle-Encoder: D4/D5"));
   Serial.println(F("Programm: D6 | Spindel: D7 | OK: D8 (jeweils gegen GND)"));
   Serial.println(F("Joystick: X=A0 | Y=A1 | Z=A2"));
+  Serial.println(F("LINK-LED: D9 | 5V-LED: direkt an 5V/GND mit Vorwiderstand"));
   Serial.print(F("Joystick-Mitte: X="));
   Serial.print(joystickCenterX);
   Serial.print(F(" Y="));
@@ -405,5 +436,6 @@ void loop() {
   updateButton(programButton);
   updateButton(spindleButton);
   updateButton(okButton);
+  updateLinkLed();
   updateJoystick();
 }
