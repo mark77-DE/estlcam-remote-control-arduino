@@ -12,7 +12,7 @@
 // Local controls:
 // Feed override:   encoder A=D2, B=D3
 // Spindle override: encoder A=D4, B=D5
-// OK button: D8, switch to GND (internal pull-up)
+// Program start/stop: D6, spindle on/off: D7, OK: D8; all switch to GND.
 // 3-axis analog joystick: X=A0, Y=A1, Z=A2; powered from 5V/GND.
 
 namespace {
@@ -25,6 +25,8 @@ constexpr uint8_t FEED_ENCODER_A_PIN = 2;
 constexpr uint8_t FEED_ENCODER_B_PIN = 3;
 constexpr uint8_t SPINDLE_ENCODER_A_PIN = 4;
 constexpr uint8_t SPINDLE_ENCODER_B_PIN = 5;
+constexpr uint8_t PROGRAM_BUTTON_PIN = 6;
+constexpr uint8_t SPINDLE_BUTTON_PIN = 7;
 constexpr uint8_t OK_BUTTON_PIN = 8;
 constexpr uint8_t JOYSTICK_X_PIN = A0;
 constexpr uint8_t JOYSTICK_Y_PIN = A1;
@@ -54,6 +56,8 @@ constexpr char SERIAL_NUMBER[] = "NANO00000001";
 volatile uint8_t activeMode = MODE_IDLE;
 volatile uint16_t feedOverride = OVERRIDE_START_VALUE;
 volatile uint16_t spindleOverride = OVERRIDE_START_VALUE;
+volatile bool programButtonPressed = false;
+volatile bool spindleButtonPressed = false;
 volatile bool okButtonPressed = false;
 volatile uint16_t joystickX = JOYSTICK_OUTPUT_CENTER;
 volatile uint16_t joystickY = JOYSTICK_OUTPUT_CENTER;
@@ -91,9 +95,24 @@ constexpr int8_t QUADRATURE_TABLE[16] = {
      0,  1, -1,  0
 };
 
-uint8_t lastRawButtonState = HIGH;
-uint8_t stableButtonState = HIGH;
-uint32_t buttonChangeTime = 0;
+struct ButtonState {
+  uint8_t pin;
+  uint8_t lastRawState;
+  uint8_t stableState;
+  uint32_t changeTime;
+  volatile bool *pressed;
+  const char *label;
+};
+
+ButtonState programButton = {
+    PROGRAM_BUTTON_PIN, HIGH, HIGH, 0, &programButtonPressed, "Programm"
+};
+ButtonState spindleButton = {
+    SPINDLE_BUTTON_PIN, HIGH, HIGH, 0, &spindleButtonPressed, "Spindel"
+};
+ButtonState okButton = {
+    OK_BUTTON_PIN, HIGH, HIGH, 0, &okButtonPressed, "OK"
+};
 
 uint8_t readEncoderState(const EncoderState &encoder) {
   const uint8_t a = digitalRead(encoder.pinA) == HIGH ? 1 : 0;
@@ -315,19 +334,22 @@ void updateEncoder(EncoderState &encoder) {
   }
 }
 
-void updateOkButton() {
-  const uint8_t rawState = digitalRead(OK_BUTTON_PIN);
+void updateButton(ButtonState &button) {
+  const uint8_t rawState = digitalRead(button.pin);
 
-  if (rawState != lastRawButtonState) {
-    lastRawButtonState = rawState;
-    buttonChangeTime = millis();
+  if (rawState != button.lastRawState) {
+    button.lastRawState = rawState;
+    button.changeTime = millis();
   }
 
-  if ((millis() - buttonChangeTime) >= BUTTON_DEBOUNCE_MS &&
-      rawState != stableButtonState) {
-    stableButtonState = rawState;
-    okButtonPressed = (stableButtonState == LOW);
-    Serial.println(okButtonPressed ? F("OK | gedrueckt") : F("OK | losgelassen"));
+  if ((millis() - button.changeTime) >= BUTTON_DEBOUNCE_MS &&
+      rawState != button.stableState) {
+    button.stableState = rawState;
+    const bool pressed = (button.stableState == LOW);
+    *(button.pressed) = pressed;
+
+    Serial.print(button.label);
+    Serial.println(pressed ? F(" | gedrueckt") : F(" | losgelassen"));
   }
 }
 }  // namespace
@@ -339,6 +361,8 @@ void setup() {
   pinMode(FEED_ENCODER_B_PIN, INPUT_PULLUP);
   pinMode(SPINDLE_ENCODER_A_PIN, INPUT_PULLUP);
   pinMode(SPINDLE_ENCODER_B_PIN, INPUT_PULLUP);
+  pinMode(PROGRAM_BUTTON_PIN, INPUT_PULLUP);
+  pinMode(SPINDLE_BUTTON_PIN, INPUT_PULLUP);
   pinMode(OK_BUTTON_PIN, INPUT_PULLUP);
 
   Serial.println(F("Joystick bitte in Mittelstellung halten..."));
@@ -348,9 +372,10 @@ void setup() {
 
   feedEncoder.lastState = readEncoderState(feedEncoder);
   spindleEncoder.lastState = readEncoderState(spindleEncoder);
-  lastRawButtonState = digitalRead(OK_BUTTON_PIN);
-  stableButtonState = lastRawButtonState;
-  buttonChangeTime = millis();
+  programButton.lastRawState = programButton.stableState = digitalRead(PROGRAM_BUTTON_PIN);
+  spindleButton.lastRawState = spindleButton.stableState = digitalRead(SPINDLE_BUTTON_PIN);
+  okButton.lastRawState = okButton.stableState = digitalRead(OK_BUTTON_PIN);
+  programButton.changeTime = spindleButton.changeTime = okButton.changeTime = millis();
 
   Wire.begin(I2C_ADDRESS);
   Wire.setClock(I2C_CLOCK_HZ);
@@ -358,7 +383,7 @@ void setup() {
   Wire.onRequest(requestEvent);
 
   Serial.println(F("Estlcam Remote | Encoder-Test bereit"));
-  Serial.println(F("Feed: D2/D3 | Spindle: D4/D5 | OK: D8 gegen GND"));
+  Serial.println(F("Feed-Encoder: D2/D3 | Spindle-Encoder: D4/D5"));\n  Serial.println(F("Programm: D6 | Spindel: D7 | OK: D8 (jeweils gegen GND)"));
   Serial.println(F("Joystick: X=A0 | Y=A1 | Z=A2"));
   Serial.print(F("Joystick-Mitte: X="));
   Serial.print(joystickCenterX);
@@ -372,6 +397,8 @@ void setup() {
 void loop() {
   updateEncoder(feedEncoder);
   updateEncoder(spindleEncoder);
-  updateOkButton();
+  updateButton(programButton);
+  updateButton(spindleButton);
+  updateButton(okButton);
   updateJoystick();
 }
