@@ -1,109 +1,146 @@
 #include <Arduino.h>
-#include <Servo.h>
-#include <RobustQuadrature.h>
+#include <Wire.h>
 
-// Servo-Pruefantrieb fuer Encoder 1.
-// Encoder: A=D2, B=D3, COM=GND.
-// MG996R: Signal=D9, Versorgung ueber separates 5-6-V-Netzteil.
-// Netzteil-GND und Arduino-GND muessen verbunden sein.
+// Estlcam Mini-DIN handwheel interface.
+// Arduino Nano / ATmega328P
 //
-// Der Servo bewegt den Encoder zwischen zwei sicheren Zwischenpositionen.
-// Die Auswertung zaehlt einen vollstaendigen Quadraturzyklus als einen Schritt
-// (bei diesem Encoder voraussichtlich eine Rastung).
+// I2C: address 0x02, 10 kHz, SDA=A4, SCL=A5.
+// Mini-DIN signals: GND, SDA, +5V, encoder A, SCL, encoder B.
+//
+// This first firmware stage implements the Estlcam protocol handshake.
+// The handwheel encoder is connected directly to the Estlcam adapter;
+// it is not transmitted in the I2C data frame.
 
-constexpr uint8_t SERVO_PIN = 9;
-constexpr int SERVO_MIN_ANGLE = 50;
-constexpr int SERVO_MAX_ANGLE = 130;
-constexpr int SERVO_STEP_DEG = 5;
-constexpr uint16_t SERVO_SETTLE_MS = 140;
-constexpr uint16_t CYCLE_PAUSE_MS = 2000;
+namespace {
+constexpr uint8_t I2C_ADDRESS = 0x02;
+constexpr uint32_t I2C_CLOCK_HZ = 10000;
+constexpr uint8_t REQUEST_SIZE = 9;
+constexpr uint8_t RESPONSE_SIZE = 15;
 
-Servo testServo;
-RobustQuadrature::One<2, 3> encoder;
+constexpr uint8_t MODE_IDLE = 0;
+constexpr uint8_t MODE_DATA = 1;
+constexpr uint8_t MODE_STATUS = 2;
+constexpr uint8_t MODE_IDENTIFY = 3;
+constexpr uint8_t MODE_CHALLENGE = 4;
+constexpr uint8_t MODE_SERIAL = 5;
 
-int32_t cycleStartPosition = 0;
+constexpr uint8_t CHALLENGE[12] = {
+    0x3B, 0x59, 0xE8, 0x2A, 0xE9, 0xB1,
+    0xBE, 0xD8, 0x00, 0x00, 0x00, 0x00
+};
+constexpr char IDENTIFICATION[12] = "Handrad 0001";
+constexpr char SERIAL_NUMBER[12] = "NANO00000001";
 
-void printPosition(const __FlashStringHelper *label, int angle, int32_t previous) {
-  const int32_t current = encoder.position();
-  const int32_t delta = current - previous;
+volatile uint8_t activeMode = MODE_IDLE;
+volatile uint8_t requestData[REQUEST_SIZE] = {};
+uint8_t response[RESPONSE_SIZE] = {};
+uint8_t frameCounter = 0;
 
-  Serial.print(label);
-  Serial.print(F(" | Servo-Sollwinkel: "));
-  Serial.print(angle);
-  Serial.print(F(" Grad | Encoder-Delta: "));
-  if (delta > 0) Serial.print('+');
-  Serial.print(delta);
-  Serial.print(F(" | Position: "));
-  Serial.println(current);
+uint8_t calculateChecksum(const uint8_t *data) {
+  uint8_t checksum = 0;
+  for (uint8_t i = 0; i < 14; ++i) {
+    checksum ^= data[i];
+    ++checksum;
+  }
+  return checksum;
 }
 
-void moveAndMeasure(int angle, const __FlashStringHelper *label) {
-  const int32_t before = encoder.position();
-  testServo.write(angle);
-  delay(SERVO_SETTLE_MS);
-  printPosition(label, angle, before);
-}
+void receiveEvent(int byteCount) {
+  uint8_t received[REQUEST_SIZE];
+  uint8_t count = 0;
 
-void runSweep() {
-  Serial.println();
-  Serial.println(F("=== Hinweg ==="));
-  const int32_t forwardStart = encoder.position();
-
-  for (int angle = SERVO_MIN_ANGLE; angle <= SERVO_MAX_ANGLE; angle += SERVO_STEP_DEG) {
-    moveAndMeasure(angle, F("HIN"));
+  while (Wire.available()) {
+    const uint8_t value = static_cast<uint8_t>(Wire.read());
+    if (count < REQUEST_SIZE) {
+      received[count] = value;
+    }
+    ++count;
   }
 
-  const int32_t forwardEnd = encoder.position();
-  Serial.print(F("HIN gesamt: "));
-  Serial.println(forwardEnd - forwardStart);
+  if (byteCount == REQUEST_SIZE && count == REQUEST_SIZE) {
+    for (uint8_t i = 0; i < REQUEST_SIZE; ++i) {
+      requestData[i] = received[i];
+    }
+    activeMode = received[0];
+  }
+}
 
-  Serial.println(F("=== Rueckweg ==="));
-  const int32_t reverseStart = encoder.position();
+void prepareResponse() {
+  const uint8_t mode = activeMode;
 
-  for (int angle = SERVO_MAX_ANGLE; angle >= SERVO_MIN_ANGLE; angle -= SERVO_STEP_DEG) {
-    moveAndMeasure(angle, F("RUECK"));
+  // Default data frame: released buttons, centered joystick and neutral
+  // override values. Physical controls are added in the next development step.
+  for (uint8_t i = 0; i < 12; ++i) {
+    response[i] = 0;
   }
 
-  const int32_t reverseEnd = encoder.position();
-  Serial.print(F("RUECK gesamt: "));
-  Serial.println(reverseEnd - reverseStart);
-  Serial.print(F("Bilanz Hin + Rueck: "));
-  Serial.println(reverseEnd - forwardStart);
-  Serial.println(F("Bei spielfreier Kopplung sollte die Bilanz nahe 0 liegen."));
+  switch (mode) {
+    case MODE_DATA:
+    case MODE_STATUS:
+      response[0] = 0xFF;
+      response[1] = 0xFF;
+      // Feed override (bytes 3-4) and spindle override (bytes 5-6).
+      response[2] = 0x00;
+      response[3] = 0x80;
+      response[4] = 0x00;
+      response[5] = 0x80;
+      // X, Y and Z joystick axes centered at 50%.
+      response[6] = 0x00;
+      response[7] = 0x80;
+      response[8] = 0x00;
+      response[9] = 0x80;
+      response[10] = 0x00;
+      response[11] = 0x80;
+      break;
+
+    case MODE_IDENTIFY:
+      for (uint8_t i = 0; i < 12; ++i) {
+        response[i] = static_cast<uint8_t>(IDENTIFICATION[i]);
+      }
+      break;
+
+    case MODE_CHALLENGE:
+      for (uint8_t i = 0; i < 12; ++i) {
+        response[i] = CHALLENGE[i];
+      }
+      break;
+
+    case MODE_SERIAL:
+      for (uint8_t i = 0; i < 12; ++i) {
+        response[i] = static_cast<uint8_t>(SERIAL_NUMBER[i]);
+      }
+      break;
+
+    default:
+      return;
+  }
+
+  response[12] = mode;
+  response[13] = ++frameCounter;
+  response[14] = calculateChecksum(response);
 }
+
+void requestEvent() {
+  if (activeMode == MODE_IDLE) {
+    return;
+  }
+
+  prepareResponse();
+  if (activeMode != MODE_IDLE) {
+    Wire.write(response, RESPONSE_SIZE);
+  }
+}
+}  // namespace
 
 void setup() {
-  Serial.begin(115200);
-
-  pinMode(2, INPUT_PULLUP);
-  pinMode(3, INPUT_PULLUP);
-
-  testServo.attach(SERVO_PIN);
-  testServo.write(90);
-  delay(1000);
-
-  // Workaround fuer den Initialisierungsfehler in RobustQuadrature 0.1.1:
-  // beide Startzustaende anhand der realen Pinpegel setzen.
-  noInterrupts();
-  RobustQuadrature::stateA<2, 3> = digitalRead(2) ? 1 : -1;
-  RobustQuadrature::stateB<2, 3> = digitalRead(3) ? 1 : -1;
-  interrupts();
-
-  if (!encoder.valid()) {
-    Serial.println(F("FEHLER: Encoderpins D2/D3 sind nicht interruptfaehig."));
-    while (true) delay(1000);
-  }
-
-  cycleStartPosition = encoder.position();
-
-  Serial.println(F("MG996R / Encoder-Pulstest"));
-  Serial.println(F("Encoder: A=D2, B=D3, COM=GND; interne Pull-ups aktiv"));
-  Serial.println(F("Servo: Signal=D9; externe 5-6-V-Versorgung, gemeinsame Masse!"));
-  Serial.println(F("Servo-Sweep: 50 bis 130 Grad in 5-Grad-Schritten."));
-  Serial.println(F("Haende vom Gestänge fernhalten. Servo vor dem Start mechanisch koppeln."));
+  Wire.begin(I2C_ADDRESS);
+  Wire.setClock(I2C_CLOCK_HZ);
+  Wire.onReceive(receiveEvent);
+  Wire.onRequest(requestEvent);
 }
 
 void loop() {
-  runSweep();
-  delay(CYCLE_PAUSE_MS);
+  // Protocol callbacks handle the Estlcam request/response cycle.
+  // Sensor acquisition and control mapping are intentionally not part
+  // of this handshake-only firmware stage.
 }
