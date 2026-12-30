@@ -57,8 +57,6 @@ void receiveEvent(int byteCount) {
   }
 
   if (byteCount == REQUEST_SIZE && count == REQUEST_SIZE) {
-    for (uint8_t i = 0; i < REQUEST_SIZE; ++i) {
-    }
     activeMode = received[0];
   }
 }
