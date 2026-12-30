@@ -32,7 +32,6 @@ constexpr char IDENTIFICATION[12] = "Handrad 0001";
 constexpr char SERIAL_NUMBER[12] = "NANO00000001";
 
 volatile uint8_t activeMode = MODE_IDLE;
-volatile uint8_t requestData[REQUEST_SIZE] = {};
 uint8_t response[RESPONSE_SIZE] = {};
 uint8_t frameCounter = 0;
 
@@ -59,13 +58,12 @@ void receiveEvent(int byteCount) {
 
   if (byteCount == REQUEST_SIZE && count == REQUEST_SIZE) {
     for (uint8_t i = 0; i < REQUEST_SIZE; ++i) {
-      requestData[i] = received[i];
     }
     activeMode = received[0];
   }
 }
 
-void prepareResponse() {
+bool prepareResponse() {
   const uint8_t mode = activeMode;
 
   // Default data frame: released buttons, centered joystick and neutral
@@ -112,12 +110,13 @@ void prepareResponse() {
       break;
 
     default:
-      return;
+      return false;
   }
 
   response[12] = mode;
   response[13] = ++frameCounter;
   response[14] = calculateChecksum(response);
+  return true;
 }
 
 void requestEvent() {
@@ -125,8 +124,7 @@ void requestEvent() {
     return;
   }
 
-  prepareResponse();
-  if (activeMode != MODE_IDLE) {
+  if (prepareResponse()) {
     Wire.write(response, RESPONSE_SIZE);
   }
 }
