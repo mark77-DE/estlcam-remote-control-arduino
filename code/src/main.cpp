@@ -9,7 +9,7 @@
 // The handwheel encoder is connected directly to the Estlcam adapter.
 
 // Temporary protocol test:
-// - D8: OK button, wired between D8 and GND.
+// - OK button is temporarily simulated: toggles every 2 seconds.
 // - Feed and spindle overrides sweep between 0 and 65535.
 // Remove the simulated override values after confirming the Estlcam display.
 
@@ -19,7 +19,6 @@ constexpr uint32_t I2C_CLOCK_HZ = 10000;
 constexpr uint8_t REQUEST_SIZE = 9;
 constexpr uint8_t RESPONSE_SIZE = 15;
 
-constexpr uint8_t OK_BUTTON_PIN = 8;
 
 constexpr uint8_t MODE_IDLE = 0;
 constexpr uint8_t MODE_DATA = 1;
@@ -92,8 +91,9 @@ bool prepareResponse() {
     case MODE_STATUS: {
       response[0] = 0xFF;
 
-      // Released buttons are 1. OK pressed clears bit 3.
-      response[1] = digitalRead(OK_BUTTON_PIN) == LOW ? 0xF7 : 0xFF;
+      // Temporary OK test: alternate pressed/released every 2 seconds.
+      // Pressed clears bit 3; released leaves all button bits high.
+      response[1] = ((millis() / 2000UL) % 2UL) == 0UL ? 0xF7 : 0xFF;
 
       // Temporary simulated feed and spindle override values.
       // The spindle value runs half a cycle out of phase with feed.
@@ -147,8 +147,6 @@ void requestEvent() {
 }  // namespace
 
 void setup() {
-  pinMode(OK_BUTTON_PIN, INPUT_PULLUP);
-
   Wire.begin(I2C_ADDRESS);
   Wire.setClock(I2C_CLOCK_HZ);
   Wire.onReceive(receiveEvent);
